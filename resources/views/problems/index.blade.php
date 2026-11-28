@@ -22,23 +22,20 @@
     @endphp
 
     <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
-        <div>
-            <h1 class="h3 fw-semibold mb-1">Problems &amp; Solutions</h1>
-            <p class="text-muted mb-0">Every problem recorded along with the solution that resolved it.</p>
+        <div class="d-flex align-items-center gap-3">
+            <span class="page-title-icon page-title-icon--danger" aria-hidden="true"><i class="bi bi-bug"></i></span>
+            <div>
+                <h1 class="h3 fw-semibold mb-1">Problems &amp; Solutions</h1>
+                <p class="text-muted mb-0">Every problem recorded along with the solution that resolved it.</p>
+            </div>
         </div>
 
-        <a href="{{ route('problems.create') }}" class="btn btn-primary">
-            <i class="bi bi-plus-lg me-1"></i>Add problem
-        </a>
+        @if (auth()->user()->hasPermission('problems.create'))
+            <a href="{{ route('problems.create') }}" class="btn btn-primary">
+                <i class="bi bi-plus-lg me-1"></i>Add problem
+            </a>
+        @endif
     </div>
-
-    @if (session('success'))
-        <div class="alert alert-success alert-dismissible fade show d-flex align-items-center gap-2" role="alert">
-            <i class="bi bi-check-circle-fill"></i>
-            <div>{{ session('success') }}</div>
-            <button type="button" class="btn-close ms-auto" data-bs-dismiss="alert" aria-label="Close"></button>
-        </div>
-    @endif
 
     @if ($search !== '')
         <div class="alert alert-light border d-flex flex-wrap justify-content-between align-items-center gap-2 py-2" role="status">
@@ -124,13 +121,30 @@
                                     @endif
 
                                     <div class="min-w-0">
-                                        <a href="{{ route('problems.show', $problem) }}"
-                                           class="fw-semibold text-body text-decoration-none">
-                                            {{ $problem->title }}
-                                        </a>
+                                        <div class="d-flex flex-wrap align-items-center gap-1">
+                                            <a href="{{ route('problems.show', $problem) }}"
+                                               class="fw-semibold text-body text-decoration-none">
+                                                {{ $problem->title }}
+                                            </a>
+
+                                            @if (in_array($problem->id, $learnedIds, true))
+                                                <span class="badge rounded-pill text-bg-success-subtle text-success border border-success-subtle fw-normal">
+                                                    <i class="bi bi-check2 me-1"></i>Learned
+                                                </span>
+                                            @endif
+                                        </div>
                                         <div class="text-muted small text-truncate problem-snippet">
                                             {{ Str::limit(strip_tags($problem->description), 90) }}
                                         </div>
+                                        <div class="text-muted small">
+                                            <i class="bi bi-person me-1"></i>{{ $problem->user?->name ?? 'Unknown author' }}
+                                        </div>
+
+                                        @if ($problem->project)
+                                            <div class="text-muted small">
+                                                <i class="bi bi-kanban me-1"></i>{{ $problem->project->name }}
+                                            </div>
+                                        @endif
 
                                         <div class="d-md-none text-muted problem-dates mt-1">
                                             <div title="{{ $problem->created_at->format('M j, Y g:i A') }}">
@@ -164,22 +178,26 @@
                                         <i class="bi bi-eye"></i>
                                     </a>
 
-                                    <a href="{{ route('problems.edit', $problem) }}"
-                                       class="btn btn-sm btn-outline-primary"
-                                       title="Edit" aria-label="Edit {{ $problem->title }}">
-                                        <i class="bi bi-pencil-square"></i>
-                                    </a>
+                                    @if (auth()->user()->hasPermission('problems.edit'))
+                                        <a href="{{ route('problems.edit', $problem) }}"
+                                           class="btn btn-sm btn-outline-primary"
+                                           title="Edit" aria-label="Edit {{ $problem->title }}">
+                                            <i class="bi bi-pencil-square"></i>
+                                        </a>
+                                    @endif
 
-                                    <form action="{{ route('problems.destroy', $problem) }}" method="POST"
-                                          class="d-inline"
-                                          onsubmit="return confirm('Delete this problem and its solution? This action cannot be undone.');">
-                                        @csrf
-                                        @method('DELETE')
-                                        <button type="submit" class="btn btn-sm btn-outline-danger"
-                                                title="Delete" aria-label="Delete {{ $problem->title }}">
-                                            <i class="bi bi-trash3"></i>
-                                        </button>
-                                    </form>
+                                    @if (auth()->user()->hasPermission('problems.delete'))
+                                        <form action="{{ route('problems.destroy', $problem) }}" method="POST"
+                                              class="d-inline"
+                                              onsubmit="return confirm('Delete this problem and its solution? This action cannot be undone.');">
+                                            @csrf
+                                            @method('DELETE')
+                                            <button type="submit" class="btn btn-sm btn-outline-danger"
+                                                    title="Delete" aria-label="Delete {{ $problem->title }}">
+                                                <i class="bi bi-trash3"></i>
+                                            </button>
+                                        </form>
+                                    @endif
                                 </div>
                             </td>
                         </tr>
@@ -199,7 +217,7 @@
                                     <a href="{{ route('problems.index') }}" class="btn btn-sm btn-light border">
                                         Clear search
                                     </a>
-                                @else
+                                @elseif (auth()->user()->hasPermission('problems.create'))
                                     <a href="{{ route('problems.create') }}" class="btn btn-sm btn-primary">
                                         <i class="bi bi-plus-lg me-1"></i>Add the first problem
                                     </a>

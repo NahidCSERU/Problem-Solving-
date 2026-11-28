@@ -16,7 +16,10 @@
 
     <div class="card border-0 shadow-sm">
         <div class="card-body p-4 p-lg-5">
-            <form action="{{ route('problems.update', $problem) }}" method="POST" enctype="multipart/form-data" novalidate>
+            <form action="{{ route('problems.update', $problem) }}" method="POST" enctype="multipart/form-data" novalidate
+                  data-media-progress
+                  data-compress-enabled="{{ config('media.enabled') ? '1' : '0' }}"
+                  data-compress-min-bytes="{{ (int) config('media.min_size') }}">
                 @include('problems._form', ['problem' => $problem])
             </form>
         </div>

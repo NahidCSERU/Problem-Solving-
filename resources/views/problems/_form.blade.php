@@ -1,5 +1,7 @@
 @php
     $editing = isset($problem) && $problem->exists;
+    $descriptionMedia = $editing ? $problem->attachments->where('section', 'description') : collect();
+    $solutionMedia = $editing ? $problem->attachments->where('section', 'solution') : collect();
 @endphp
 
 @csrf
@@ -22,21 +24,28 @@
     @enderror
 </div>
 
-<div class="mb-3">
-    <label for="description" class="form-label">Problem description <span class="text-danger">*</span></label>
-    <textarea id="description"
-              name="description"
-              rows="8"
-              class="form-control rich-input @error('description') is-invalid @enderror"
-              placeholder="Enter problem description">{{ old('description', $problem->description ?? '') }}</textarea>
-    @error('description')
-        <div class="invalid-feedback d-block">{{ $message }}</div>
-    @enderror
-</div>
+@if (isset($projects) && $projects->isNotEmpty())
+    <div class="mb-3">
+        <label for="project_id" class="form-label">Related project</label>
+        <select id="project_id" name="project_id" class="form-select @error('project_id') is-invalid @enderror">
+            <option value="">Not linked to a project</option>
+            @foreach ($projects as $projectOption)
+                <option value="{{ $projectOption->id }}"
+                    @selected((string) old('project_id', $problem->project_id ?? request('project')) === (string) $projectOption->id)>
+                    {{ $projectOption->name }}
+                </option>
+            @endforeach
+        </select>
+        <div class="form-text">Optional. Link the problem to a project you belong to.</div>
+        @error('project_id')
+            <div class="invalid-feedback">{{ $message }}</div>
+        @enderror
+    </div>
+@endif
 
 <div class="mb-3">
     <label for="image" class="form-label">
-        Problem image
+        Problem cover image
         @unless ($editing)
             <span class="text-danger">*</span>
         @endunless
@@ -63,7 +72,71 @@
     @enderror
 </div>
 
+<div class="mb-3">
+    <label for="description" class="form-label">Problem description <span class="text-danger">*</span></label>
+    <textarea id="description"
+              name="description"
+              rows="8"
+              class="form-control rich-input @error('description') is-invalid @enderror"
+              placeholder="Enter problem description">{{ old('description', $problem->description ?? '') }}</textarea>
+    @error('description')
+        <div class="invalid-feedback d-block">{{ $message }}</div>
+    @enderror
+</div>
+
 <div class="mb-4">
+    <label for="description_media" class="form-label">Description images &amp; videos</label>
+
+    @include('partials.file-upload', [
+        'inputId' => 'description_media',
+        'inputName' => 'description_media[]',
+        'maxFiles' => 5,
+        'maxSizeMb' => 5,
+        'maxVideoSizeMb' => 50,
+        'allowPdf' => false,
+        'allowVideo' => true,
+        'hint' => 'Images (JPG, PNG, WebP, GIF) up to 5 MB or videos (MP4, WebM, OGG, MOV) up to 50 MB. Up to 5 files.',
+    ])
+
+    @error('description_media')
+        <div class="invalid-feedback d-block">{{ $message }}</div>
+    @enderror
+    @error('description_media.*')
+        <div class="invalid-feedback d-block">{{ $message }}</div>
+    @enderror
+
+    @if ($descriptionMedia->isNotEmpty())
+        <div class="mt-3">
+            <span class="section-label d-block mb-2">Current description media</span>
+
+            <div class="upload-preview">
+                @foreach ($descriptionMedia as $attachment)
+                    <div class="upload-item">
+                        <div class="upload-item-thumb">
+                            @if ($attachment->isImage())
+                                <img src="{{ asset('storage/'.$attachment->path) }}"
+                                     alt="{{ $attachment->original_name }}" loading="lazy">
+                            @else
+                                <i class="bi {{ $attachment->icon() }} fs-3 text-secondary" aria-hidden="true"></i>
+                            @endif
+                        </div>
+
+                        <div class="upload-item-body">
+                            <div class="upload-item-name" title="{{ $attachment->original_name }}">
+                                {{ $attachment->original_name }}
+                            </div>
+                            <div class="upload-item-size">{{ $attachment->humanSize() }}</div>
+                        </div>
+                    </div>
+                @endforeach
+            </div>
+
+            <div class="form-text">Remove media from the problem page.</div>
+        </div>
+    @endif
+</div>
+
+<div class="mb-3">
     <label for="solution" class="form-label">Solution description <span class="text-danger">*</span></label>
     <textarea id="solution"
               name="solution"
@@ -73,6 +146,58 @@
     @error('solution')
         <div class="invalid-feedback d-block">{{ $message }}</div>
     @enderror
+</div>
+
+<div class="mb-4">
+    <label for="solution_media" class="form-label">Solution images &amp; videos</label>
+
+    @include('partials.file-upload', [
+        'inputId' => 'solution_media',
+        'inputName' => 'solution_media[]',
+        'maxFiles' => 5,
+        'maxSizeMb' => 5,
+        'maxVideoSizeMb' => 50,
+        'allowPdf' => false,
+        'allowVideo' => true,
+        'hint' => 'Images (JPG, PNG, WebP, GIF) up to 5 MB or videos (MP4, WebM, OGG, MOV) up to 50 MB. Up to 5 files.',
+    ])
+
+    @error('solution_media')
+        <div class="invalid-feedback d-block">{{ $message }}</div>
+    @enderror
+    @error('solution_media.*')
+        <div class="invalid-feedback d-block">{{ $message }}</div>
+    @enderror
+
+    @if ($solutionMedia->isNotEmpty())
+        <div class="mt-3">
+            <span class="section-label d-block mb-2">Current solution media</span>
+
+            <div class="upload-preview">
+                @foreach ($solutionMedia as $attachment)
+                    <div class="upload-item">
+                        <div class="upload-item-thumb">
+                            @if ($attachment->isImage())
+                                <img src="{{ asset('storage/'.$attachment->path) }}"
+                                     alt="{{ $attachment->original_name }}" loading="lazy">
+                            @else
+                                <i class="bi {{ $attachment->icon() }} fs-3 text-secondary" aria-hidden="true"></i>
+                            @endif
+                        </div>
+
+                        <div class="upload-item-body">
+                            <div class="upload-item-name" title="{{ $attachment->original_name }}">
+                                {{ $attachment->original_name }}
+                            </div>
+                            <div class="upload-item-size">{{ $attachment->humanSize() }}</div>
+                        </div>
+                    </div>
+                @endforeach
+            </div>
+
+            <div class="form-text">Remove media from the problem page.</div>
+        </div>
+    @endif
 </div>
 
 <div class="d-flex flex-wrap gap-2">

@@ -10,20 +10,50 @@
             </a>
 
             <div class="d-flex flex-wrap align-items-center gap-2">
-                <a href="{{ route('problems.edit', $problem) }}" class="btn btn-sm btn-outline-primary">
-                    <i class="bi bi-pencil-square me-1"></i>Edit
-                </a>
+                @if (auth()->user()->hasPermission('problems.learn'))
+                    @if ($learned)
+                        <form action="{{ route('problems.unlearn', $problem) }}" method="POST"
+                              onsubmit="return confirm('Remove this problem from your learned list?');">
+                            @csrf
+                            @method('DELETE')
+                            <button type="submit" class="btn btn-sm btn-success">
+                                <i class="bi bi-bookmark-check me-1"></i>Learned
+                            </button>
+                        </form>
+                    @else
+                        <form action="{{ route('problems.learn', $problem) }}" method="POST">
+                            @csrf
+                            <button type="submit" class="btn btn-sm btn-outline-success">
+                                <i class="bi bi-bookmark-plus me-1"></i>Add to learned list
+                            </button>
+                        </form>
+                    @endif
+                @endif
 
-                <form action="{{ route('problems.destroy', $problem) }}" method="POST"
-                      onsubmit="return confirm('Delete this problem and its solution? This action cannot be undone.');">
-                    @csrf
-                    @method('DELETE')
-                    <button type="submit" class="btn btn-sm btn-outline-danger">
-                        <i class="bi bi-trash3 me-1"></i>Delete
-                    </button>
-                </form>
+                @if (auth()->user()->hasPermission('problems.edit'))
+                    <a href="{{ route('problems.edit', $problem) }}" class="btn btn-sm btn-outline-primary">
+                        <i class="bi bi-pencil-square me-1"></i>Edit
+                    </a>
+                @endif
+
+                @if (auth()->user()->hasPermission('problems.delete'))
+                    <form action="{{ route('problems.destroy', $problem) }}" method="POST"
+                          onsubmit="return confirm('Delete this problem and its solution? This action cannot be undone.');">
+                        @csrf
+                        @method('DELETE')
+                        <button type="submit" class="btn btn-sm btn-outline-danger">
+                            <i class="bi bi-trash3 me-1"></i>Delete
+                        </button>
+                    </form>
+                @endif
             </div>
         </div>
+
+        @php
+            $descriptionMedia = $problem->attachments->where('section', 'description');
+            $solutionMedia = $problem->attachments->where('section', 'solution');
+            $canDeleteMedia = auth()->user()->hasPermission('problems.edit');
+        @endphp
 
         <article class="card article-card border-0 shadow-sm">
             <div class="card-body p-4 p-lg-5">
@@ -49,6 +79,25 @@
                                 Updated {{ $problem->updated_at->format('M j, Y \a\t g:i A') }}
                             </span>
                         @endif
+
+                        <span>
+                            <i class="bi bi-person me-1"></i>
+                            {{ $problem->user?->name ?? 'Unknown author' }}
+                        </span>
+
+                        @if ($problem->project)
+                            <span>
+                                <i class="bi bi-kanban me-1"></i>
+                                <a href="{{ route('projects.show', $problem->project) }}" class="text-decoration-none">
+                                    {{ $problem->project->name }}
+                                </a>
+                            </span>
+                        @endif
+
+                        <span>
+                            <i class="bi bi-bookmark-check me-1"></i>
+                            {{ $learnersCount }} {{ Str::plural('employee', $learnersCount) }} learned this
+                        </span>
                     </div>
                 </header>
 
@@ -75,6 +124,19 @@
                     <div class="article-body">
                         {!! $problem->description !!}
                     </div>
+
+                    @if ($descriptionMedia->isNotEmpty())
+                        <div class="mt-4">
+                            <span class="section-label d-block mb-2">Description media</span>
+
+                            @include('partials.media-gallery', [
+                                'attachments' => $descriptionMedia,
+                                'modalId' => 'problemDescriptionMediaModal',
+                                'canDelete' => $canDeleteMedia,
+                                'deleteUrl' => fn ($attachment) => route('problems.attachments.destroy', [$problem, $attachment]),
+                            ])
+                        </div>
+                    @endif
                 </section>
 
                 <section>
@@ -84,6 +146,19 @@
                     <div class="article-body">
                         {!! $problem->solution !!}
                     </div>
+
+                    @if ($solutionMedia->isNotEmpty())
+                        <div class="mt-4">
+                            <span class="section-label d-block mb-2">Solution media</span>
+
+                            @include('partials.media-gallery', [
+                                'attachments' => $solutionMedia,
+                                'modalId' => 'problemSolutionMediaModal',
+                                'canDelete' => $canDeleteMedia,
+                                'deleteUrl' => fn ($attachment) => route('problems.attachments.destroy', [$problem, $attachment]),
+                            ])
+                        </div>
+                    @endif
                 </section>
             </div>
         </article>

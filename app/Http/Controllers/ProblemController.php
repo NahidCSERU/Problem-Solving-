@@ -2,16 +2,23 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Controllers\Concerns\RespondsToXhr;
 use App\Http\Requests\StoreProblemRequest;
 use App\Http\Requests\UpdateProblemRequest;
 use App\Models\Problem;
+use App\Models\Project;
+use App\Models\User;
+use App\Support\ProblemWriter;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Collection;
 use Illuminate\View\View;
 
 class ProblemController extends Controller
 {
+    use RespondsToXhr;
+
     /**
      * Display a paginated, searchable and sortable listing of the problems.
      */
@@ -28,100 +35,147 @@ class ProblemController extends Controller
         $search = trim((string) $request->query('search', ''));
 
         $problems = Problem::query()
-            ->when($search !== '', function ($query) use ($search) {
-                $term = '%'.addcslashes($search, '%_\\').'%';
-
-                $query->where(function ($query) use ($search, $term) {
-                    $query->where('title', 'like', $term);
-
-                    if (ctype_digit($search)) {
-                        $query->orWhere('id', (int) $search);
-                    }
-                });
-            })
+            ->with(['user', 'project'])
+            ->when($search !== '', fn ($query) => $query->search($search))
             ->orderBy($sortable[$sort] ?? 'created_at', $direction)
             ->paginate(10)
             ->withQueryString();
 
-        return view('problems.index', compact('problems', 'sort', 'direction', 'search'));
+        $learnedIds = $request->user()->learnedProblems()->pluck('problems.id')->all();
+
+        return view('problems.index', compact('problems', 'sort', 'direction', 'search', 'learnedIds'));
     }
 
     /**
      * Show the form for creating a new problem.
      */
-    public function create(): View
+    public function create(Request $request): View
     {
-        return view('problems.create');
+        return view('problems.create', [
+            'projects' => $this->projectOptions($request->user()),
+        ]);
     }
 
     /**
      * Store a newly created problem in storage.
      */
-    public function store(StoreProblemRequest $request): RedirectResponse
+    public function store(StoreProblemRequest $request, ProblemWriter $writer): RedirectResponse|JsonResponse
     {
         $validated = $request->validated();
-        $validated['image_path'] = $request->file('image')->store('problems', 'public');
+        $project = $this->projectFrom($request, $validated['project_id'] ?? null);
 
-        Problem::create($validated);
+        $writer->create(
+            $validated,
+            $project,
+            $request->user(),
+            $request->file('image'),
+            $writer->mediaFrom($request)
+        );
 
-        return redirect()
-            ->route('problems.index')
-            ->with('success', 'The problem and its solution were created successfully.');
+        return $this->redirectWithSuccess(
+            $request,
+            route('problems.index'),
+            'The problem and its solution were created successfully.'
+        );
     }
 
     /**
      * Display the specified problem.
      */
-    public function show(Problem $problem): View
+    public function show(Request $request, Problem $problem): View
     {
-        return view('problems.show', compact('problem'));
+        $problem->load(['user', 'project', 'attachments.uploader']);
+
+        $learned = $request->user()->hasLearned($problem);
+        $learnersCount = $problem->learners()->count();
+
+        return view('problems.show', compact('problem', 'learned', 'learnersCount'));
     }
 
     /**
      * Show the form for editing the specified problem.
      */
-    public function edit(Problem $problem): View
+    public function edit(Request $request, Problem $problem): View
     {
-        return view('problems.edit', compact('problem'));
+        $problem->load('attachments');
+
+        return view('problems.edit', [
+            'problem' => $problem,
+            'projects' => $this->projectOptions($request->user(), $problem),
+        ]);
     }
 
     /**
      * Update the specified problem in storage.
      */
-    public function update(UpdateProblemRequest $request, Problem $problem): RedirectResponse
+    public function update(UpdateProblemRequest $request, Problem $problem, ProblemWriter $writer): RedirectResponse|JsonResponse
     {
         $validated = $request->validated();
+        $project = $this->projectFrom($request, $validated['project_id'] ?? null);
 
-        if ($request->hasFile('image')) {
-            $newImagePath = $request->file('image')->store('problems', 'public');
+        $writer->update(
+            $problem,
+            $validated,
+            $project,
+            $request->file('image'),
+            $writer->mediaFrom($request),
+            $request->user()
+        );
 
-            if ($problem->image_path) {
-                Storage::disk('public')->delete($problem->image_path);
-            }
-
-            $validated['image_path'] = $newImagePath;
-        }
-
-        $problem->update($validated);
-
-        return redirect()
-            ->route('problems.index')
-            ->with('success', 'The problem and its solution were updated successfully.');
+        return $this->redirectWithSuccess(
+            $request,
+            route('problems.index'),
+            'The problem and its solution were updated successfully.'
+        );
     }
 
     /**
      * Remove the specified problem from storage.
      */
-    public function destroy(Problem $problem): RedirectResponse
+    public function destroy(Problem $problem, ProblemWriter $writer): RedirectResponse
     {
-        if ($problem->image_path) {
-            Storage::disk('public')->delete($problem->image_path);
-        }
-
-        $problem->delete();
+        $writer->delete($problem);
 
         return redirect()
             ->route('problems.index')
             ->with('success', 'The record was deleted successfully.');
+    }
+
+    /**
+     * Resolve the requested project, aborting when the employee may not use it.
+     *
+     * @param  mixed  $projectId
+     */
+    private function projectFrom(Request $request, $projectId): ?Project
+    {
+        if (blank($projectId)) {
+            return null;
+        }
+
+        $project = Project::accessibleFor($request->user())->whereKey((int) $projectId)->first();
+
+        abort_unless($project, 403, 'You cannot add a problem to that project.');
+
+        return $project;
+    }
+
+    /**
+     * The projects the employee may link a problem to.
+     *
+     * @return Collection<int, Project>
+     */
+    private function projectOptions(User $user, ?Problem $problem = null): Collection
+    {
+        $projects = Project::accessibleFor($user)->orderBy('name')->get(['id', 'name']);
+
+        if ($problem?->project_id && ! $projects->contains('id', $problem->project_id)) {
+            $current = $problem->project()->first(['id', 'name']);
+
+            if ($current) {
+                $projects->push($current);
+            }
+        }
+
+        return $projects->sortBy('name')->values();
     }
 }
