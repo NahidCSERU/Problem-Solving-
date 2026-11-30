@@ -1,0 +1,99 @@
+name: problem-management
+
+x-app: &app
+  build:
+    context: .
+    target: runtime
+  image: problem-management-app:local
+  env_file:
+    - .env.docker
+  environment:
+    DB_HOST: db
+    DB_PORT: "3306"
+    MYSQL_DATABASE: ""
+    MYSQL_PASSWORD: ""
+    MYSQL_ROOT_PASSWORD: ""
+    MYSQL_USER: ""
+  init: true
+  restart: unless-stopped
+  stop_grace_period: 30s
+  networks:
+    - application
+
+services:
+  db:
+    image: mysql:8.4
+    env_file:
+      - .env.docker
+    volumes:
+      - mysql-data:/var/lib/mysql
+    restart: unless-stopped
+    networks:
+      - application
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          mysql --protocol=TCP --host=127.0.0.1
+          --user="$$MYSQL_USER" --password="$$MYSQL_PASSWORD"
+          --database="$$MYSQL_DATABASE" --execute='SELECT 1' >/dev/null 2>&1
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+
+  migrate:
+    <<: *app
+    command: ["php", "artisan", "migrate", "--force"]
+    restart: "no"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  app:
+    <<: *app
+    stop_signal: SIGQUIT
+    stop_grace_period: 30s
+    volumes:
+      - laravel-storage:/var/www/html/storage
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  queue:
+    <<: *app
+    command: ["php", "artisan", "queue:work", "--sleep=3", "--tries=3", "--timeout=60"]
+    stop_grace_period: 90s
+    healthcheck:
+      disable: true
+    volumes:
+      - laravel-storage:/var/www/html/storage
+    depends_on:
+      app:
+        condition: service_healthy
+
+  nginx:
+    build:
+      context: .
+      target: web
+    image: problem-management-web:local
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - laravel-storage:/var/www/html/storage:ro
+    depends_on:
+      app:
+        condition: service_healthy
+    stop_signal: SIGQUIT
+    stop_grace_period: 30s
+    restart: unless-stopped
+    networks:
+      - application
+
+volumes:
+  mysql-data:
+  laravel-storage:
+
+networks:
+  application:
+    driver: bridge
