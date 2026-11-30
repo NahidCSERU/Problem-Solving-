@@ -78,7 +78,7 @@ services:
       target: web
     image: problem-management-web:local
     ports:
-      - "127.0.0.1:8080:8080"
+      - "8081:8080"
     volumes:
       - laravel-storage:/var/www/html/storage:ro
     depends_on:

@@ -16,7 +16,7 @@
 
 Compose runs:
 
-- **Nginx** as an unprivileged web server, publishing only `127.0.0.1:8080`.
+- **Nginx** as an unprivileged web server, publishing host port `8081` to container port `8080`.
 - **PHP-FPM** with the application's runtime dependencies, compiled PHP extensions, OPcache, and FFmpeg.
 - **MySQL 8.4** with persistent database storage and an authenticated SQL health check.
 - **A one-shot migration service** that waits for MySQL readiness and completes before PHP-FPM starts.
@@ -41,8 +41,8 @@ Prerequisites: Docker Engine and the Docker Compose v2 plugin.
    docker compose up -d --build
    ```
 
-   Compose waits for MySQL to accept authenticated SQL, runs outstanding migrations, and then starts the app and web server.
-4. Open <http://localhost:8080>. The initial database is migrated but **not seeded**. To create the administrator and default roles/permissions, first ensure `ADMIN_PASSWORD` is set, then run:
+   On a VPS, set `APP_URL` in `.env.docker` to `http://<VPS-IP>:8081` before startup. Compose waits for MySQL to accept authenticated SQL, runs outstanding migrations, and then starts the app and web server.
+4. Open <http://localhost:8081> locally, or `http://<VPS-IP>:8081` from another machine. The initial database is migrated but **not seeded**. To create the administrator and default roles/permissions, first ensure `ADMIN_PASSWORD` is set, then run:
 
    ```sh
    docker compose exec app php artisan db:seed --force
@@ -54,7 +54,7 @@ Do not use the example credentials as production secrets. The existing root `.en
 
 ```sh
 docker compose ps
-curl -i http://localhost:8080/up
+curl -i http://localhost:8081/up
 ```
 
 The PHP-FPM health check requests its configured FastCGI ping endpoint. Nginx's health check requests `/up` through PHP-FPM. MySQL's health check connects as the configured application database user and runs `SELECT 1`. Compose dependencies wait for database readiness and migration completion before starting dependent services.
@@ -87,10 +87,10 @@ Application logs go to container stderr and can be inspected with `docker compos
 - **Migrations fail:** Inspect `docker compose logs migrate`. Correct the DB settings and retry with `docker compose up -d`.
 - **Uploads or logs are not writable:** Check `docker compose exec app sh -lc 'id && ls -ld storage bootstrap/cache'`; the image runs PHP as `www-data` and initializes the named storage volume with writable directories.
 - **Static files or uploads return 404:** Confirm the Vite build completed and inspect `docker compose logs nginx app`; uploads served from `/storage` require the shared `laravel-storage` volume.
-- **Port 8080 is occupied:** Stop the conflicting process or change the published port in `docker-compose.yml`.
+- **Port 8081 is occupied:** Stop the conflicting process or change the host-side port in `docker-compose.yml`; keep the container-side port at `8080`.
 
 ## Production considerations
 
-The Compose stack is production-aware for a single-host deployment, but it does not replace production operations. Use a managed secrets mechanism, HTTPS termination, scheduled database and upload backups, pinned image digests, resource limits, monitoring, and a tested restore process. The Compose migration job is designed for one deployment instance; coordinate migrations separately before scaling app replicas. Commit a package lockfile to make frontend dependency resolution reproducible.
+The Compose stack is production-aware for a single-host deployment, but it does not replace production operations. Direct port `8081` access uses HTTP; for production, prefer a reverse proxy with HTTPS and keep the app port private. Also use a managed secrets mechanism, scheduled database and upload backups, pinned image digests, resource limits, monitoring, and a tested restore process. The Compose migration job is designed for one deployment instance; coordinate migrations separately before scaling app replicas. Commit a package lockfile to make frontend dependency resolution reproducible.
 
 The current Composer root PHP constraint (`^8.3`) is wider than the locked dependency set's effective PHP minimum. Keep the runtime at PHP 8.5 unless the lockfile is regenerated for PHP 8.3 or the root constraint is aligned with the resolved packages.
